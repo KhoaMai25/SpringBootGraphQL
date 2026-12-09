@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org"
+      xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      layout:decorate="~{layouts/layout}">
+<head>
+    <title>CRUD Product - GraphQL Phân trang &amp; Tìm kiếm</title>
+</head>
+<body>
+<div layout:fragment="content">
+    <div class="card shadow-sm border-0">
+        <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
+            <h4 class="mb-0 fw-bold text-success">Quản lý Product (GraphQL CRUD + Tìm kiếm + Phân trang)</h4>
+            <button class="btn btn-success btn-sm fw-semibold" onclick="openProdModal()">+ Thêm Product</button>
+        </div>
+        <div class="card-body">
+            <div id="prodMsg" class="alert d-none py-2"></div>
+
+            <div class="row g-2 mb-3 align-items-center">
+                <div class="col-md-4">
+                    <input type="text" id="prodKeyword" class="form-control" placeholder="Tìm kiếm tên sản phẩm...">
+                </div>
+                <div class="col-md-3">
+                    <select id="prodFilterCate" class="form-select" onchange="loadProductsPage(0)">
+                        <option value="">-- Tất cả Category --</option>
+                    </select>
+                </div>
+                <div class="col-auto">
+                    <select id="prodSize" class="form-select" onchange="loadProductsPage(0)">
+                        <option value="3">3 / trang</option>
+                        <option value="5" selected>5 / trang</option>
+                        <option value="10">10 / trang</option>
+                    </select>
+                </div>
+                <div class="col-auto">
+                    <button class="btn btn-outline-success" onclick="loadProductsPage(0)">Tìm kiếm</button>
+                    <button class="btn btn-outline-secondary" onclick="document.getElementById('prodKeyword').value=''; document.getElementById('prodFilterCate').value=''; loadProductsPage(0);">Reset</button>
+                </div>
+            </div>
+
+            <div class="table-responsive">
+                <table class="table table-bordered table-striped align-middle">
+                    <thead class="table-dark">
+                    <tr>
+                        <th>ID</th>
+                        <th>Ảnh</th>
+                        <th>Tên sản phẩm</th>
+                        <th>Danh mục</th>
+                        <th>Giá (VNĐ)</th>
+                        <th>Số lượng</th>
+                        <th style="width: 155px;">Thao tác</th>
+                    </tr>
+                    </thead>
+                    <tbody id="prodTableBody"></tbody>
+                </table>
+            </div>
+
+            <div class="d-flex justify-content-between align-items-center mt-2">
+                <div class="small text-muted" id="prodPageInfo"></div>
+                <ul class="pagination pagination-sm mb-0" id="prodPagination"></ul>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Thêm / Sửa Product -->
+    <div class="modal fade" id="prodModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+                <form id="prodForm">
+                    <div class="modal-header">
+                        <h5 class="modal-title fw-bold" id="prodModalTitle">Thêm Product</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body">
+                        <input type="hidden" id="p_id">
+                        <div class="row g-3">
+                            <div class="col-md-7">
+                                <label class="form-label fw-semibold">Tên sản phẩm (*)</label>
+                                <input type="text" class="form-control" id="p_title" required>
+                            </div>
+                            <div class="col-md-5">
+                                <label class="form-label fw-semibold">Danh mục (*)</label>
+                                <select class="form-select" id="p_categoryId" required></select>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label fw-semibold">Giá (VNĐ) (*)</label>
+                                <input type="number" step="any" min="0" class="form-control" id="p_price" required>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label fw-semibold">Số lượng (*)</label>
+                                <input type="number" min="0" class="form-control" id="p_quantity" required>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label fw-semibold">Đường dẫn ảnh</label>
+                                <input type="text" class="form-control" id="p_images" value="/images/laptop.jpg">
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label fw-semibold">Mô tả</label>
+                                <textarea class="form-control" id="p_description" rows="2"></textarea>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Đóng</button>
+                        <button type="submit" class="btn btn-success fw-semibold">Lưu</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let prodCurrentPage = 0;
+        let prodCache = {};
+
+        function showProdMsg(text, ok) {
+            const el = document.getElementById('prodMsg');
+            el.className = 'alert py-2 ' + (ok ? 'alert-success' : 'alert-danger');
+            el.textContent = text;
+        }
+
+        async function loadCategoryOptions() {
+            const data = await graphqlFetch(`query { categories { id name } }`);
+            const filterSel = document.getElementById('prodFilterCate');
+            const formSel = document.getElementById('p_categoryId');
+            filterSel.innerHTML = '<option value="">-- Tất cả Category --</option>';
+            formSel.innerHTML = '';
+            (data.categories || []).forEach(c => {
+                filterSel.innerHTML += `<option value="${c.id}">${escapeHtml(c.name)}</option>`;
+                formSel.innerHTML += `<option value="${c.id}">${escapeHtml(c.name)}</option>`;
+            });
+        }
+
+        async function loadProductsPage(page = 0) {
+            prodCurrentPage = page;
+            const keyword = document.getElementById('prodKeyword').value || '';
+            const categoryIdVal = document.getElementById('prodFilterCate').value;
+            const categoryId = categoryIdVal ? categoryIdVal : null;
+            const size = parseInt(document.getElementById('prodSize').value, 10);
+
+            const query = `
+                query($keyword: String, $categoryId: ID, $page: Int, $size: Int) {
+                    productsPaginated(keyword: $keyword, categoryId: $categoryId, page: $page, size: $size) {
+                        content { id title quantity price description images category { id name } }
+                        totalElements totalPages currentPage pageSize
+                    }
+                }
+            `;
+            const data = await graphqlFetch(query, { keyword, categoryId, page, size });
+            const pg = data.productsPaginated;
+            prodCache = {};
+            const tbody = document.getElementById('prodTableBody');
+            if (!pg.content || pg.content.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="7" class="text-center text-muted py-3">Không có dữ liệu.</td></tr>';
+            } else {
+                tbody.innerHTML = pg.content.map(p => {
+                    prodCache[p.id] = p;
+                    return `
+                        <tr>
+                            <td class="fw-bold">${p.id}</td>
+                            <td><img src="${escapeHtml(p.images || '/images/laptop.jpg')}" style="width:52px;height:52px;object-fit:cover;" class="rounded border"></td>
+                            <td>
+                                <div class="fw-semibold">${escapeHtml(p.title)}</div>
+                                <div class="small text-muted">${escapeHtml(p.description || '')}</div>
+                            </td>
+                            <td><span class="badge bg-info text-dark">${escapeHtml(p.category ? p.category.name : '—')}</span></td>
+                            <td class="font-monospace fw-bold text-danger">${formatVnd(p.price)}</td>
+                            <td>${p.quantity}</td>
+                            <td>
+                                <button class="btn btn-warning btn-sm me-1" onclick="openProdModal('${p.id}')">Sửa</button>
+                                <button class="btn btn-danger btn-sm" onclick="removeProduct('${p.id}')">Xóa</button>
+                            </td>
+                        </tr>
+                    `;
+                }).join('');
+            }
+            document.getElementById('prodPageInfo').textContent = `Tổng ${pg.totalElements} sản phẩm — Trang ${pg.totalPages === 0 ? 0 : pg.currentPage + 1}/${pg.totalPages}`;
+            const nav = document.getElementById('prodPagination');
+            nav.innerHTML = '';
+            for (let i = 0; i < pg.totalPages; i++) {
+                nav.innerHTML += `<li class="page-item ${i === pg.currentPage ? 'active' : ''}">
+                    <a class="page-link" href="javascript:void(0)" onclick="loadProductsPage(${i})">${i + 1}</a>
+                </li>`;
+            }
+        }
+
+        function openProdModal(id) {
+            document.getElementById('prodForm').reset();
+            if (id && prodCache[id]) {
+                const p = prodCache[id];
+                document.getElementById('p_id').value = p.id;
+                document.getElementById('p_title').value = p.title;
+                document.getElementById('p_price').value = p.price;
+                document.getElementById('p_quantity').value = p.quantity;
+                document.getElementById('p_images').value = p.images || '/images/laptop.jpg';
+                document.getElementById('p_description').value = p.description || '';
+                if (p.category) document.getElementById('p_categoryId').value = p.category.id;
+                document.getElementById('prodModalTitle').textContent = 'Cập nhật Product #' + p.id;
+            } else {
+                document.getElementById('p_id').value = '';
+                document.getElementById('prodModalTitle').textContent = 'Thêm Product mới';
+            }
+            new bootstrap.Modal(document.getElementById('prodModal')).show();
+        }
+
+        document.getElementById('prodForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const id = document.getElementById('p_id').value;
+            const input = {
+                title: document.getElementById('p_title').value,
+                price: parseFloat(document.getElementById('p_price').value),
+                quantity: parseInt(document.getElementById('p_quantity').value, 10),
+                images: document.getElementById('p_images').value,
+                description: document.getElementById('p_description').value,
+                categoryId: document.getElementById('p_categoryId').value
+            };
+            try {
+                if (id) {
+                    await graphqlFetch(`mutation($id: ID!, $input: ProductInput!) { updateProduct(id: $id, input: $input) { id } }`, { id, input });
+                    showProdMsg('Đã cập nhật Product thành công!', true);
+                } else {
+                    await graphqlFetch(`mutation($input: ProductInput!) { createProduct(input: $input) { id } }`, { input });
+                    showProdMsg('Đã thêm mới Product thành công!', true);
+                }
+                bootstrap.Modal.getInstance(document.getElementById('prodModal')).hide();
+                await loadProductsPage(prodCurrentPage);
+            } catch (err) {
+                showProdMsg(err.message, false);
+            }
+        });
+
+        async function removeProduct(id) {
+            if (!confirm('Xóa Product #' + id + '?')) return;
+            try {
+                await graphqlFetch(`mutation($id: ID!) { deleteProduct(id: $id) }`, { id });
+                showProdMsg('Đã xóa Product #' + id, true);
+                await loadProductsPage(0);
+            } catch (err) {
+                showProdMsg(err.message, false);
+            }
+        }
+
+        document.addEventListener('DOMContentLoaded', async () => {
+            await loadCategoryOptions();
+            await loadProductsPage(0);
+        });
+    </script>
+</div>
+</body>
+</html>

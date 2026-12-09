@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org"
+      xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      layout:decorate="~{layouts/layout}">
+<head>
+    <title>CRUD Category - GraphQL Phân trang &amp; Tìm kiếm</title>
+</head>
+<body>
+<div layout:fragment="content">
+    <div class="card shadow-sm border-0">
+        <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
+            <h4 class="mb-0 fw-bold text-primary">Quản lý Category (GraphQL CRUD + Tìm kiếm + Phân trang)</h4>
+            <button class="btn btn-primary btn-sm fw-semibold" onclick="openCateModal()">+ Thêm Category</button>
+        </div>
+        <div class="card-body">
+            <div id="cateMsg" class="alert d-none py-2"></div>
+
+            <div class="row g-2 mb-3 align-items-center">
+                <div class="col-md-5">
+                    <input type="text" id="cateKeyword" class="form-control" placeholder="Tìm kiếm tên danh mục...">
+                </div>
+                <div class="col-auto">
+                    <select id="cateSize" class="form-select" onchange="loadCategoriesPage(0)">
+                        <option value="3">3 / trang</option>
+                        <option value="5" selected>5 / trang</option>
+                        <option value="10">10 / trang</option>
+                    </select>
+                </div>
+                <div class="col-auto">
+                    <button class="btn btn-outline-primary" onclick="loadCategoriesPage(0)">Tìm kiếm</button>
+                    <button class="btn btn-outline-secondary" onclick="document.getElementById('cateKeyword').value=''; loadCategoriesPage(0);">Reset</button>
+                </div>
+            </div>
+
+            <div class="table-responsive">
+                <table class="table table-bordered table-striped align-middle">
+                    <thead class="table-dark">
+                    <tr>
+                        <th>ID</th>
+                        <th>Ảnh</th>
+                        <th>Tên Category</th>
+                        <th>Trạng thái</th>
+                        <th style="width: 155px;">Thao tác</th>
+                    </tr>
+                    </thead>
+                    <tbody id="cateTableBody"></tbody>
+                </table>
+            </div>
+
+            <div class="d-flex justify-content-between align-items-center mt-2">
+                <div class="small text-muted" id="catePageInfo"></div>
+                <ul class="pagination pagination-sm mb-0" id="catePagination"></ul>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Thêm / Sửa Category -->
+    <div class="modal fade" id="cateModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <form id="cateForm">
+                    <div class="modal-header">
+                        <h5 class="modal-title fw-bold" id="cateModalTitle">Thêm Category</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body">
+                        <input type="hidden" id="c_id">
+                        <div class="mb-3">
+                            <label class="form-label fw-semibold">Tên Category (*)</label>
+                            <input type="text" class="form-control" id="c_name" required>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label fw-semibold">Đường dẫn ảnh</label>
+                            <input type="text" class="form-control" id="c_images" value="/images/laptop.jpg">
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label fw-semibold">Trạng thái</label>
+                            <select class="form-select" id="c_status">
+                                <option value="1">1 - Hoạt động</option>
+                                <option value="0">0 - Ẩn</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Đóng</button>
+                        <button type="submit" class="btn btn-primary fw-semibold">Lưu</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let cateCurrentPage = 0;
+        let cateCache = {};
+
+        function showCateMsg(text, ok) {
+            const el = document.getElementById('cateMsg');
+            el.className = 'alert py-2 ' + (ok ? 'alert-success' : 'alert-danger');
+            el.textContent = text;
+        }
+
+        async function loadCategoriesPage(page = 0) {
+            cateCurrentPage = page;
+            const keyword = document.getElementById('cateKeyword').value || '';
+            const size = parseInt(document.getElementById('cateSize').value, 10);
+            const query = `
+                query($keyword: String, $page: Int, $size: Int) {
+                    categoriesPaginated(keyword: $keyword, page: $page, size: $size) {
+                        content { id name images status }
+                        totalElements totalPages currentPage pageSize
+                    }
+                }
+            `;
+            const data = await graphqlFetch(query, { keyword, page, size });
+            const pg = data.categoriesPaginated;
+            cateCache = {};
+            const tbody = document.getElementById('cateTableBody');
+            if (!pg.content || pg.content.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="5" class="text-center text-muted py-3">Không có dữ liệu.</td></tr>';
+            } else {
+                tbody.innerHTML = pg.content.map(c => {
+                    cateCache[c.id] = c;
+                    return `
+                        <tr>
+                            <td class="fw-bold">${c.id}</td>
+                            <td><img src="${escapeHtml(c.images || '/images/laptop.jpg')}" style="width:50px;height:50px;object-fit:cover;" class="rounded border"></td>
+                            <td class="fw-semibold">${escapeHtml(c.name)}</td>
+                            <td><span class="badge ${c.status === 1 ? 'bg-success' : 'bg-secondary'}">${c.status === 1 ? 'Hoạt động' : 'Ẩn'}</span></td>
+                            <td>
+                                <button class="btn btn-warning btn-sm me-1" onclick="openCateModal('${c.id}')">Sửa</button>
+                                <button class="btn btn-danger btn-sm" onclick="removeCategory('${c.id}')">Xóa</button>
+                            </td>
+                        </tr>
+                    `;
+                }).join('');
+            }
+            document.getElementById('catePageInfo').textContent = `Tổng ${pg.totalElements} danh mục — Trang ${pg.totalPages === 0 ? 0 : pg.currentPage + 1}/${pg.totalPages}`;
+            const nav = document.getElementById('catePagination');
+            nav.innerHTML = '';
+            for (let i = 0; i < pg.totalPages; i++) {
+                nav.innerHTML += `<li class="page-item ${i === pg.currentPage ? 'active' : ''}">
+                    <a class="page-link" href="javascript:void(0)" onclick="loadCategoriesPage(${i})">${i + 1}</a>
+                </li>`;
+            }
+        }
+
+        function openCateModal(id) {
+            document.getElementById('cateForm').reset();
+            if (id && cateCache[id]) {
+                const c = cateCache[id];
+                document.getElementById('c_id').value = c.id;
+                document.getElementById('c_name').value = c.name;
+                document.getElementById('c_images').value = c.images || '/images/laptop.jpg';
+                document.getElementById('c_status').value = c.status ?? 1;
+                document.getElementById('cateModalTitle').textContent = 'Cập nhật Category #' + c.id;
+            } else {
+                document.getElementById('c_id').value = '';
+                document.getElementById('cateModalTitle').textContent = 'Thêm Category mới';
+            }
+            new bootstrap.Modal(document.getElementById('cateModal')).show();
+        }
+
+        document.getElementById('cateForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const id = document.getElementById('c_id').value;
+            const input = {
+                name: document.getElementById('c_name').value,
+                images: document.getElementById('c_images').value,
+                status: parseInt(document.getElementById('c_status').value, 10)
+            };
+            try {
+                if (id) {
+                    await graphqlFetch(`mutation($id: ID!, $input: CategoryInput!) { updateCategory(id: $id, input: $input) { id } }`, { id, input });
+                    showCateMsg('Đã cập nhật Category thành công!', true);
+                } else {
+                    await graphqlFetch(`mutation($input: CategoryInput!) { createCategory(input: $input) { id } }`, { input });
+                    showCateMsg('Đã thêm mới Category thành công!', true);
+                }
+                bootstrap.Modal.getInstance(document.getElementById('cateModal')).hide();
+                await loadCategoriesPage(cateCurrentPage);
+            } catch (err) {
+                showCateMsg(err.message, false);
+            }
+        });
+
+        async function removeCategory(id) {
+            if (!confirm('Xóa Category #' + id + ' (và các sản phẩm liên quan)?')) return;
+            try {
+                await graphqlFetch(`mutation($id: ID!) { deleteCategory(id: $id) }`, { id });
+                showCateMsg('Đã xóa Category #' + id, true);
+                await loadCategoriesPage(0);
+            } catch (err) {
+                showCateMsg(err.message, false);
+            }
+        }
+
+        document.addEventListener('DOMContentLoaded', () => loadCategoriesPage(0));
+    </script>
+</div>
+</body>
+</html>
