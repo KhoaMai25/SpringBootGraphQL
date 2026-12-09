@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org"
+      xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      layout:decorate="~{layouts/layout}">
+<head>
+    <title>Trang chủ - GraphQL Products</title>
+</head>
+<body>
+<div layout:fragment="content">
+    <!-- SECTION 1: Hiển thị tất cả Product có price từ thấp đến cao -->
+    <div class="card shadow-sm border-0 mb-4">
+        <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
+            <div>
+                <h4 class="mb-0 fw-bold text-primary">
+                    <i class="fa-solid fa-arrow-up-short-wide me-2"></i>Tất cả Sản phẩm theo Giá từ Thấp đến Cao
+                </h4>
+                <small class="text-muted">Render qua GraphQL Query <code>productsSortedByPriceAsc</code> bằng AJAX</small>
+            </div>
+            <button class="btn btn-outline-primary btn-sm" onclick="loadProductsSortedByPrice()">
+                <i class="fa fa-rotate me-1"></i>Tải lại
+            </button>
+        </div>
+        <div class="card-body">
+            <div id="priceAscContainer" class="row g-3"></div>
+        </div>
+    </div>
+
+    <!-- SECTION 2: Lấy tất cả Product của 01 Category hiển thị trong trang home -->
+    <div class="card shadow-sm border-0">
+        <div class="card-header bg-white py-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div>
+                <h4 class="mb-0 fw-bold text-success">
+                    <i class="fa-solid fa-filter me-2"></i>Sản phẩm theo Danh mục (01 Category)
+                </h4>
+                <small class="text-muted">Render qua GraphQL Query <code>productsByCategory(categoryId)</code> bằng AJAX</small>
+            </div>
+            <div class="d-flex align-items-center gap-2">
+                <label for="homeCategorySelect" class="fw-semibold small mb-0">Chọn Category:</label>
+                <select id="homeCategorySelect" class="form-select form-select-sm" style="min-width: 240px;"
+                        onchange="loadProductsBySelectedCategory()"></select>
+            </div>
+        </div>
+        <div class="card-body">
+            <div id="categoryProductsContainer" class="row g-3"></div>
+        </div>
+    </div>
+
+    <script>
+        function renderProductCards(containerId, products) {
+            const box = document.getElementById(containerId);
+            if (!products || products.length === 0) {
+                box.innerHTML = '<div class="col-12"><div class="alert alert-warning mb-0">Chưa có sản phẩm nào trong mục này.</div></div>';
+                return;
+            }
+            box.innerHTML = products.map(p => `
+                <div class="col-sm-6 col-md-4 col-lg-3">
+                    <div class="card h-100 shadow-sm border">
+                        <img src="${escapeHtml(p.images || '/images/laptop.jpg')}" class="card-img-top"
+                             alt="${escapeHtml(p.title)}" style="height: 155px; object-fit: cover;">
+                        <div class="card-body d-flex flex-column justify-content-between p-3">
+                            <div>
+                                <span class="badge bg-info text-dark mb-1">${escapeHtml(p.category ? p.category.name : '')}</span>
+                                <h6 class="card-title fw-bold mb-1">${escapeHtml(p.title)}</h6>
+                                <p class="card-text small text-muted mb-2">${escapeHtml(p.description || '')}</p>
+                            </div>
+                            <div class="d-flex justify-content-between align-items-center pt-2 border-top">
+                                <span class="fw-bold text-danger font-monospace">${formatVnd(p.price)}</span>
+                                <span class="badge bg-light text-dark border">SL: ${p.quantity}</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        async function loadProductsSortedByPrice() {
+            const query = `
+                query {
+                    productsSortedByPriceAsc {
+                        id title price quantity description images
+                        category { id name }
+                    }
+                }
+            `;
+            const data = await graphqlFetch(query);
+            renderProductCards('priceAscContainer', data.productsSortedByPriceAsc);
+        }
+
+        async function loadHomeCategories() {
+            const query = `query { categories { id name } }`;
+            const data = await graphqlFetch(query);
+            const sel = document.getElementById('homeCategorySelect');
+            sel.innerHTML = (data.categories || []).map(c =>
+                `<option value="${c.id}">${escapeHtml(c.name)}</option>`
+            ).join('');
+            if (data.categories && data.categories.length > 0) {
+                await loadProductsBySelectedCategory();
+            }
+        }
+
+        async function loadProductsBySelectedCategory() {
+            const categoryId = document.getElementById('homeCategorySelect').value;
+            if (!categoryId) return;
+            const query = `
+                query($categoryId: ID!) {
+                    productsByCategory(categoryId: $categoryId) {
+                        id title price quantity description images
+                        category { id name }
+                    }
+                }
+            `;
+            const data = await graphqlFetch(query, { categoryId });
+            renderProductCards('categoryProductsContainer', data.productsByCategory);
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            loadProductsSortedByPrice();
+            loadHomeCategories();
+        });
+    </script>
+</div>
+</body>
+</html>
